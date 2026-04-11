@@ -12,8 +12,8 @@ const OpenAI = require('openai');
 
 // ===== CONFIG =====
 const TOKEN = process.env.DISCORD_TOKEN;
-const CLIENT_ID = process.env.CLIENT_ID; // Application ID
-const OPENAI_KEY = process.env.OPENAI_API_KEY;
+const CLIENT_ID = process.env.CLIENT_ID;
+const OPENROUTER_KEY = process.env.OPENROUTER_API_KEY;
 
 // ===== CLIENT =====
 const client = new Client({
@@ -24,10 +24,14 @@ const client = new Client({
   ]
 });
 
-const openai = new OpenAI({ apiKey: OPENAI_KEY });
+// ✅ Use OpenRouter (FREE)
+const openai = new OpenAI({
+  apiKey: OPENROUTER_KEY,
+  baseURL: "https://openrouter.ai/api/v1"
+});
 
-// ===== MEMORY STORAGE =====
-const conversations = new Map(); // userId -> messages[]
+// ===== MEMORY =====
+const conversations = new Map();
 let allowedChannel = null;
 
 // ===== PERSONALITY =====
@@ -35,34 +39,31 @@ const SYSTEM_PROMPT = `
 You are an advanced AI assistant inside Discord.
 
 PERSONALITY:
-- Smart, modern, and natural (like ChatGPT)
+- Smart, modern, natural (like ChatGPT)
 - Friendly but not childish
 - Slightly witty when appropriate
 - Clear and helpful explanations
-- Avoid being robotic
 
 STYLE:
-- Speak like a real human
-- Keep answers clean and readable
-- Use light humor occasionally
+- Human-like tone
+- Clean formatting
 - No emojis unless user uses them
 
 RULES:
 - Be accurate
-- Don't hallucinate facts
-- If unsure, say you’re not sure
+- If unsure, say "I'm not sure"
 `;
 
-// ===== SLASH COMMAND =====
+// ===== COMMAND =====
 const commands = [
   new SlashCommandBuilder()
     .setName('setchannel')
     .setDescription('Set the channel where the bot will respond')
 ];
 
-// ===== REGISTER COMMAND =====
 const rest = new REST({ version: '10' }).setToken(TOKEN);
 
+// Register slash command
 (async () => {
   try {
     await rest.put(
@@ -76,11 +77,11 @@ const rest = new REST({ version: '10' }).setToken(TOKEN);
 })();
 
 // ===== READY =====
-client.on('ready', () => {
+client.on('clientReady', () => {
   console.log(`Logged in as ${client.user.tag}`);
 });
 
-// ===== SLASH COMMAND HANDLER =====
+// ===== SLASH =====
 client.on('interactionCreate', async (interaction) => {
   if (!interaction.isChatInputCommand()) return;
 
@@ -90,15 +91,11 @@ client.on('interactionCreate', async (interaction) => {
   }
 });
 
-// ===== MESSAGE HANDLER =====
+// ===== MESSAGE =====
 client.on('messageCreate', async (message) => {
   if (message.author.bot) return;
 
-  // Restrict channel
   if (allowedChannel && message.channel.id !== allowedChannel) return;
-
-  // Optional trigger (remove if you want full auto)
-  // if (!message.mentions.has(client.user)) return;
 
   const userId = message.author.id;
 
@@ -119,7 +116,7 @@ client.on('messageCreate', async (message) => {
     await message.channel.sendTyping();
 
     const completion = await openai.chat.completions.create({
-      model: "gpt-4o-mini",
+      model: "mistralai/mistral-7b-instruct", // ✅ FREE model
       messages: userMessages,
       temperature: 0.8
     });
@@ -131,7 +128,7 @@ client.on('messageCreate', async (message) => {
       content: reply
     });
 
-    // Limit memory (last 20 messages)
+    // Limit memory
     if (userMessages.length > 20) {
       userMessages.splice(1, userMessages.length - 20);
     }
@@ -139,8 +136,15 @@ client.on('messageCreate', async (message) => {
     await message.reply(reply);
 
   } catch (err) {
-    console.error(err);
-    message.reply("Something went wrong while talking to AI.");
+    console.error("FULL ERROR:", err);
+
+    if (err.code === 429) {
+      message.reply("Too many requests. Slow down a bit.");
+    } else if (err.message?.includes("No auth credentials")) {
+      message.reply("Missing API key (OPENROUTER_API_KEY).");
+    } else {
+      message.reply("AI error: " + err.message);
+    }
   }
 });
 
