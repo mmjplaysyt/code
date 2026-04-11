@@ -24,7 +24,7 @@ const client = new Client({
   ]
 });
 
-// ✅ Use OpenRouter (FREE)
+// ✅ OpenRouter setup (FREE)
 const openai = new OpenAI({
   apiKey: OPENROUTER_KEY,
   baseURL: "https://openrouter.ai/api/v1"
@@ -42,11 +42,11 @@ PERSONALITY:
 - Smart, modern, natural (like ChatGPT)
 - Friendly but not childish
 - Slightly witty when appropriate
-- Clear and helpful explanations
+- Clear and helpful
 
 STYLE:
-- Human-like tone
-- Clean formatting
+- Talk like a human
+- Clean and readable answers
 - No emojis unless user uses them
 
 RULES:
@@ -54,16 +54,16 @@ RULES:
 - If unsure, say "I'm not sure"
 `;
 
-// ===== COMMAND =====
+// ===== SLASH COMMAND =====
 const commands = [
   new SlashCommandBuilder()
     .setName('setchannel')
-    .setDescription('Set the channel where the bot will respond')
+    .setDescription('Set the channel where the bot responds')
 ];
 
+// ===== REGISTER COMMAND =====
 const rest = new REST({ version: '10' }).setToken(TOKEN);
 
-// Register slash command
 (async () => {
   try {
     await rest.put(
@@ -81,20 +81,21 @@ client.on('clientReady', () => {
   console.log(`Logged in as ${client.user.tag}`);
 });
 
-// ===== SLASH =====
+// ===== SLASH HANDLER =====
 client.on('interactionCreate', async (interaction) => {
   if (!interaction.isChatInputCommand()) return;
 
   if (interaction.commandName === 'setchannel') {
     allowedChannel = interaction.channelId;
-    await interaction.reply(`Bot is now active in this channel.`);
+    await interaction.reply('Bot is now active in this channel.');
   }
 });
 
-// ===== MESSAGE =====
+// ===== MESSAGE HANDLER =====
 client.on('messageCreate', async (message) => {
   if (message.author.bot) return;
 
+  // Restrict to set channel
   if (allowedChannel && message.channel.id !== allowedChannel) return;
 
   const userId = message.author.id;
@@ -116,7 +117,7 @@ client.on('messageCreate', async (message) => {
     await message.channel.sendTyping();
 
     const completion = await openai.chat.completions.create({
-      model: "mistralai/mistral-7b-instruct", // ✅ FREE model
+      model: "meta-llama/llama-3-8b-instruct", // ✅ WORKING FREE MODEL
       messages: userMessages,
       temperature: 0.8
     });
@@ -128,7 +129,7 @@ client.on('messageCreate', async (message) => {
       content: reply
     });
 
-    // Limit memory
+    // Limit memory to last 20 messages
     if (userMessages.length > 20) {
       userMessages.splice(1, userMessages.length - 20);
     }
@@ -138,10 +139,12 @@ client.on('messageCreate', async (message) => {
   } catch (err) {
     console.error("FULL ERROR:", err);
 
-    if (err.code === 429) {
-      message.reply("Too many requests. Slow down a bit.");
-    } else if (err.message?.includes("No auth credentials")) {
-      message.reply("Missing API key (OPENROUTER_API_KEY).");
+    if (err.status === 429) {
+      message.reply("You're sending messages too fast. Slow down.");
+    } else if (err.status === 401) {
+      message.reply("Invalid or missing OpenRouter API key.");
+    } else if (err.status === 404) {
+      message.reply("Model not found. Try another free model.");
     } else {
       message.reply("AI error: " + err.message);
     }
